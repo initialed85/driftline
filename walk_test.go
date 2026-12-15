@@ -119,9 +119,12 @@ func TestWalkNeverLeavesTheGraph(t *testing.T) {
 			t.Fatalf("step %d tension out of range: %v", i, s.Ten)
 		}
 		switch s.Kind {
-		case "out", "in", "reset":
+		case "out", "in", "reset", "restart":
 		default:
 			t.Fatalf("step %d has unknown kind %q", i, s.Kind)
+		}
+		if s.Kind == "restart" && s.Note == "" {
+			t.Fatalf("step %d escaped a pocket without saying why", i)
 		}
 		if s.Mood == "" {
 			t.Fatalf("step %d has no mood label", i)
@@ -216,5 +219,58 @@ func TestMoodCoversTheWholeTemperatureRange(t *testing.T) {
 	}
 	if len(seen) < 3 {
 		t.Fatalf("mood collapses to %d labels: %v", len(seen), seen)
+	}
+}
+
+func TestWalkNeverBecomesAbsorbedByACycle(t *testing.T) {
+	// A pruned Wikipedia subgraph always contains stub articles that link to
+	// nothing but each other. move() short-circuits when there is a single
+	// candidate, so such a pocket is *absorbing*: the walk oscillates inside it
+	// forever and the trace stops changing -- silently, with no error, hours into
+	// an uptime. "hub" and "spoke" give the walk somewhere to go once it notices.
+	titles := []string{"hub", "stub-a", "spoke", "stub-b", "leaf-a", "leaf-b"}
+	raw := [][]float64{
+		{0, 1, 0.5}, {0, 2, 0.3}, // hub -> stub-a, spoke
+		{1, 3, 0.4}, {3, 1, 0.35}, // the mutual pocket
+		{2, 4, 0.6}, {2, 5, 0.08}, // spoke has a real choice
+		{4, 0, 0.2}, {5, 2, 0.5},
+	}
+	nodes := make([]map[string]any, 0, len(titles))
+	for i, ti := range titles {
+		nodes = append(nodes, map[string]any{"t": ti, "i": "intro", "d": i, "in": 0})
+	}
+	g, err := LoadGraph(rawGraphJSON(t, nodes, raw))
+	if err != nil {
+		t.Fatalf("LoadGraph: %v", err)
+	}
+
+	w := NewWalk(g, 7)
+	const pairRunLimit = 512 // ~34min of uptime at the default 4s interval
+	worst, run, lastPair := 0, 0, -1
+	for i := 0; i < 86400/4; i++ {
+		s := w.Advance()
+		pair := s.From*len(g.Nodes) + s.To
+		if s.From > s.To {
+			pair = s.To*len(g.Nodes) + s.From
+		}
+		if pair == lastPair {
+			run++
+		} else {
+			run, lastPair = 1, pair
+		}
+		if run > worst {
+			worst = run
+		}
+	}
+	if worst > pairRunLimit {
+		t.Fatalf("walk oscillated on a single edge for %d consecutive steps (limit %d): "+
+			"an absorbing pocket froze the trace at %q", worst, pairRunLimit, g.Nodes[w.Current()].Title)
+	}
+	distinct := map[int]bool{}
+	for _, s := range w.Path() {
+		distinct[s.To] = true
+	}
+	if len(distinct) < len(g.Nodes)-1 {
+		t.Fatalf("walk only ever visited %d of %d nodes", len(distinct), len(g.Nodes))
 	}
 }
