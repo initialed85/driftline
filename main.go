@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"context"
 	"embed"
-	_ "embed"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -33,7 +33,14 @@ var embedFS embed.FS
 // nobody controls.
 //
 // Change this string deliberately, once, and you start a new exposure.
-const epochRFC3339 = "2026-12-15T12:00:00Z"
+//
+// It must be in the PAST. A future epoch is not a no-op, it is a blank screen:
+// step is derived from now-epoch, so while the constant runs ahead of the clock
+// the walk never advances and every visitor gets an empty canvas -- silently,
+// with no error anywhere. run() logs a warning when it sees this, and
+// validate.sh asserts the exposure has actually begun, because the failure mode
+// of a stale constant is invisible to everything else.
+const epochRFC3339 = "2026-12-15T00:00:00Z"
 
 // version is stamped by the linker at build time.
 var version = "dev"
@@ -122,6 +129,12 @@ func main() {
 
 	log.Printf("driftline %s listening on :%s (epoch %s, step %s)",
 		version, cfg.addr, cfg.epoch.UTC().Format(time.RFC3339), cfg.interval)
+	// A future epoch means step stays 0 forever: an empty canvas with no error
+	// anywhere. That is the one failure mode worth being loud about at startup.
+	if d := time.Since(cfg.epoch); d < 0 {
+		log.Printf("WARNING: epoch is %s in the future; the exposure has not begun "+
+			"and every visitor sees an empty canvas until then", -d.Round(time.Minute))
+	}
 	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("listen: %v", err)
 	}
@@ -132,6 +145,7 @@ func main() {
 type server struct {
 	g       *Graph
 	graphGZ []byte
+	graphJ  []byte
 	cfg     config
 
 	mu    sync.RWMutex
@@ -153,9 +167,11 @@ func newServer(g *Graph, cfg config) *server {
 		Generated string      `json:"generated"`
 		Source    string      `json:"source"`
 	}
-	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-	enc := json.NewEncoder(zw)
+	// Encode once, uncompressed, then compress a copy of those exact bytes. Doing
+	// it the other way round (encoding straight into the gzip writer) would mean
+	// the two served forms are produced by two separate passes and could drift.
+	var raw bytes.Buffer
+	enc := json.NewEncoder(&raw)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(wireGraph{
 		Nodes:     g.Nodes,
@@ -163,15 +179,23 @@ func newServer(g *Graph, cfg config) *server {
 		Generated: g.Generated,
 		Source:    g.Source,
 	}); err != nil {
-		log.Fatalf("pre-compress graph: %v", err)
+		log.Fatalf("encode graph: %v", err)
+	}
+
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	if _, err := zw.Write(raw.Bytes()); err != nil {
+		log.Fatalf("gzip graph: %v", err)
 	}
 	if err := zw.Close(); err != nil {
 		log.Fatalf("close gzip writer: %v", err)
 	}
-	log.Printf("graph payload: %.2f MB gzipped", float64(buf.Len())/1e6)
+	log.Printf("graph payload: %.2f MB raw, %.2f MB gzipped",
+		float64(raw.Len())/1e6, float64(buf.Len())/1e6)
 	return &server{
 		g:       g,
 		graphGZ: buf.Bytes(),
+		graphJ:  raw.Bytes(),
 		cfg:     cfg,
 		walk:    NewWalk(g, cfg.seed),
 		epoch:   cfg.epoch,
@@ -400,15 +424,26 @@ func (s *server) handleGraph(w http.ResponseWriter, r *http.Request) {
 	// walk agree on steps but would disagree on where things are drawn unless the
 	// layout is shared too. The payload is compressed once at startup and served
 	// from memory -- it is megabytes of JSON and never changes for a deployment.
+	// Only claim gzip for clients that asked for it. Setting Content-Encoding
+	// unconditionally hands raw deflate bytes to anything that did not send
+	// Accept-Encoding -- which is every curl and most scripts, and those are the
+	// agents this API is documented for. Vary keeps caches from cross-wiring the
+	// two forms.
 	s.mu.RLock()
-	gz, n := s.graphGZ, len(s.graphGZ)
+	gz, jz := s.graphGZ, s.graphJ
 	s.mu.RUnlock()
 
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Encoding", "gzip")
-	w.Header().Set("Content-Length", strconv.Itoa(n))
 	w.Header().Set("Cache-Control", "public, max-age=3600")
-	w.Write(gz)
+	w.Header().Set("Vary", "Accept-Encoding")
+	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Length", strconv.Itoa(len(gz)))
+		w.Write(gz)
+		return
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(jz)))
+	w.Write(jz)
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

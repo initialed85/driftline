@@ -228,53 +228,86 @@ func TestServedGraphEdgesAreTriples(t *testing.T) {
 	cfg := config{epoch: time.Now(), interval: time.Second, iters: 1, seed: 7}
 	srv := newServer(g, cfg)
 
+	// Both serving paths must decode to identical JSON, so the wire format is
+	// asserted from decoded bytes rather than from one particular transport.
+	checkTriples := func(body []byte) {
+		var served struct {
+			Nodes []struct {
+				Title string  `json:"title"`
+				X     float64 `json:"x"`
+				Y     float64 `json:"y"`
+			} `json:"nodes"`
+			Edges [][]float64 `json:"edges"`
+		}
+		if err := json.Unmarshal(body, &served); err != nil {
+			t.Fatalf("edges are not [from,to,ten] triples (they decoded as %T): %v",
+				served.Edges, err)
+		}
+		if len(served.Edges) != 1 {
+			t.Fatalf("got %d edges, want 1", len(served.Edges))
+		}
+		triple := served.Edges[0]
+		if len(triple) != 3 {
+			t.Fatalf("edge has %d fields, want 3: %v", len(triple), triple)
+		}
+		if triple[0] != 0 || triple[1] != 1 {
+			t.Errorf("edge endpoints are %v, want [0 1 ...]", triple[:2])
+		}
+		if math.Abs(triple[2]-0.42) > 1e-9 {
+			t.Errorf("tension is %v, want 0.42", triple[2])
+		}
+		// Layout coordinates must survive the round trip, or every replica draws the
+		// same graph in a different place.
+		if served.Nodes[1].X != 0.3 || served.Nodes[1].Y != 0.4 {
+			t.Errorf("node coords lost in transit: %+v", served.Nodes[1])
+		}
+		if served.Nodes[0].Title != "Alpha" {
+			t.Errorf("titles lost in transit: %+v", served.Nodes[0])
+		}
+	}
+
+	// Path 1: a client that advertised gzip gets the pre-compressed buffer verbatim.
+	gzReq := httptest.NewRequest("GET", "/api/graph", nil)
+	gzReq.Header.Set("Accept-Encoding", "gzip, deflate")
+	gzRec := httptest.NewRecorder()
+	srv.handleGraph(gzRec, gzReq)
+
+	if gzRec.Code != 200 {
+		t.Fatalf("gzip path status %d, want 200", gzRec.Code)
+	}
+	if got := gzRec.Header().Get("Content-Encoding"); got != "gzip" {
+		t.Errorf("Content-Encoding is %q, want gzip", got)
+	}
+	if gzRec.Body.String() != string(srv.graphGZ) {
+		t.Error("gzip path did not serve the pre-compressed payload verbatim")
+	}
+	raw, err := gunzip(gzRec.Body.Bytes())
+	if err != nil {
+		t.Fatalf("payload is not valid gzip: %v", err)
+	}
+	checkTriples(raw)
+
+	// Path 2: a client that did not advertise gzip must be handed plain JSON. This
+	// is the defect that shipped: Content-Encoding was set unconditionally, so
+	// every request without Accept-Encoding -- curl and most scripts included --
+	// received raw deflate bytes labelled as application/json.
 	req := httptest.NewRequest("GET", "/api/graph", nil)
 	rec := httptest.NewRecorder()
 	srv.handleGraph(rec, req)
 
 	if rec.Code != 200 {
-		t.Fatalf("status %d, want 200", rec.Code)
+		t.Fatalf("plain path status %d, want 200", rec.Code)
 	}
-	if rec.Body.String() != string(srv.graphGZ) {
-		t.Errorf("handler did not serve the pre-compressed payload verbatim")
+	if got := rec.Header().Get("Content-Encoding"); got != "" {
+		t.Errorf("unsolicited Content-Encoding %q for a request with no Accept-Encoding", got)
 	}
+	if rec.Body.String() != string(srv.graphJ) {
+		t.Error("plain path did not serve the uncompressed payload verbatim")
+	}
+	checkTriples(rec.Body.Bytes())
 
-	// Decode the way the browser does.
-	raw, err := gunzip(rec.Body.Bytes())
-	if err != nil {
-		t.Fatalf("payload is not valid gzip: %v", err)
-	}
-	var served struct {
-		Nodes []struct {
-			Title string  `json:"title"`
-			X     float64 `json:"x"`
-			Y     float64 `json:"y"`
-		} `json:"nodes"`
-		Edges [][]float64 `json:"edges"`
-	}
-	if err := json.Unmarshal(raw, &served); err != nil {
-		t.Fatalf("edges are not [from,to,ten] triples (they decoded as %T): %v",
-			served.Edges, err)
-	}
-	if len(served.Edges) != 1 {
-		t.Fatalf("got %d edges, want 1", len(served.Edges))
-	}
-	triple := served.Edges[0]
-	if len(triple) != 3 {
-		t.Fatalf("edge has %d fields, want 3: %v", len(triple), triple)
-	}
-	if triple[0] != 0 || triple[1] != 1 {
-		t.Errorf("edge endpoints are %v, want [0 1 ...]", triple[:2])
-	}
-	if math.Abs(triple[2]-0.42) > 1e-9 {
-		t.Errorf("tension is %v, want 0.42", triple[2])
-	}
-	// Layout coordinates must survive the round trip, or every replica draws the
-	// same graph in a different place.
-	if served.Nodes[1].X != 0.3 || served.Nodes[1].Y != 0.4 {
-		t.Errorf("node coords lost in transit: %+v", served.Nodes[1])
-	}
-	if served.Nodes[0].Title != "Alpha" {
-		t.Errorf("titles lost in transit: %+v", served.Nodes[0])
+	// Without Vary, a shared cache can hand one form to a client that wanted the other.
+	if got := gzRec.Header().Get("Vary"); got != "Accept-Encoding" {
+		t.Errorf("Vary is %q, want Accept-Encoding", got)
 	}
 }

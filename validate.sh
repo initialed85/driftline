@@ -18,6 +18,19 @@ BASE_URL="${BASE_URL:-https://driftline.dev.initialed85.cc}"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
+# Count the entries in a /api/path response. That endpoint answers with
+# {next,nodes,since,total_steps,truncated} -- there is no "step" key in it, so
+# an earlier revision of this script grepped for a key that never appears, got 0
+# every time, and made the append-only check below vacuously pass. Count the
+# ints inside "nodes" instead.
+path_step_count() {
+    printf '%s' "$1" \
+        | sed -n 's/.*"nodes":\[\(.*\)\].*/\1/p' \
+        | tr ',' '\n' | grep -c '[0-9]' || true
+}
+
+json_int() { printf '%s' "$2" | sed -n "s/.*\"$1\":\([0-9]*\).*/\1/p"; }
+
 echo "==> $BASE_URL/healthz"
 curl -fsS "$BASE_URL/healthz" | grep -q 'ok' && echo "   healthz ok"
 
@@ -34,7 +47,16 @@ curl -fsS -o /dev/null -w '   style.css %{http_code} %{size_download}b\n' "$BASE
 echo "==> $BASE_URL/api/state"
 state="$(curl -fsS "$BASE_URL/api/state")"
 echo "   $state"
-printf '%s' "$state" | grep -q 'step' || fail "state has no step field"
+printf '%s' "$state" | grep -q '"step"' || fail "state has no step field"
+step="$(json_int step "$state")"
+[[ -n "$step" ]] || fail "state has no numeric step field"
+# The exposure must actually have begun. step==0 means the walk has never
+# advanced -- which is what a stale (future) epoch constant looks like, and it
+# renders as an empty canvas with no error anywhere.
+if [[ "$step" -eq 0 ]]; then
+    fail "step is 0: the exposure has not begun (is DRIFTLINE_EPOCH in the future?)"
+fi
+echo "   exposure begun: step=$step"
 
 echo "==> $BASE_URL/api/graph"
 graph="$(curl -fsS "$BASE_URL/api/graph")"
@@ -46,8 +68,8 @@ echo "   graph ok: $nodes nodes"
 
 echo "==> $BASE_URL/api/path?since=0 (must be append-only)"
 first="$(curl -fsS "$BASE_URL/api/path?since=0")"
-n1="$(printf '%s' "$first" | grep -o '"step"' | wc -l | tr -d ' ')"
-next="$(printf '%s' "$first" | sed -n 's/.*"next":\([0-9]*\).*/\1/p')"
+n1="$(path_step_count "$first")"
+next="$(json_int next "$first")"
 [[ -n "$next" ]] || fail "no 'next' cursor in path response"
 echo "   first page: $n1 steps, next=$next"
 
@@ -55,7 +77,7 @@ echo "   first page: $n1 steps, next=$next"
 # exposure again, the client is being asked to replay everything every poll.
 sleep 1
 delta="$(curl -fsS "$BASE_URL/api/path?since=$next")"
-n2="$(printf '%s' "$delta" | grep -o '"step"' | wc -l | tr -d ' ')"
+n2="$(path_step_count "$delta")"
 echo "   delta from $next: $n2 steps"
 if [[ "$n2" -gt $((n1 + 10)) ]]; then
     fail "delta returned $n2 steps after cursor $next; delta polling is not working"
