@@ -325,10 +325,16 @@ func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, map[string]any{
-		"version":  version,
-		"epoch":    s.epoch.UTC().Format(time.RFC3339),
-		"step":     steps,
-		"interval": s.cfg.interval.String(),
+		"version": version,
+		"epoch":   s.epoch.UTC().Format(time.RFC3339),
+		"step":    steps,
+		// temperature and mood are pure functions of the step index, so recomputing
+		// them here rather than reading them off the last Step keeps this endpoint
+		// honest about the same thing the walk claims: no state is carried. Served
+		// unrounded, like every other float in this API.
+		"temperature": temperature(steps),
+		"mood":        mood(temperature(steps)),
+		"interval":    s.cfg.interval.String(),
 		"current": map[string]any{
 			"index": cur,
 			"title": s.g.Nodes[cur].Title,
