@@ -85,8 +85,13 @@ not under-convergence. A fivefold spring constant (`0.0022` → `0.0110`) does
 improve it: median edge 0.200, long edges 31.7%, boundary-pinned nodes 45.4%.
 That does not create readable clusters either, and it has not been committed;
 the constants in `Layout()` are still the ones the determinism claim above was
-written against. Rebalancing repulsion against attraction, or seeding clusters,
-is the actual work.
+written against.
+
+**Decision, 2026-12-15:** these numbers were measured, shown, and the layout was
+left alone. The tangle stays and position stays meaning-free; that is the
+chosen state, not an oversight. If you want topics to cluster, it has to be
+asked for as a change with its own reasoning — not inferred from this section
+reading like a to-do.
 
 ## What it is not
 
