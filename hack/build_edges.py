@@ -208,8 +208,26 @@ def main():
     final_edges = [[idx[a], idx[b], j] for a, b, j in out_edges
                    if a in idx and b in idx]
 
-    depth = banked.get("depth", {})
-    node_list = [{"t": t, "i": intros[t], "d": depth.get(t, 1), "in": in_deg[t]}
+    # Depth is distance from the seed backbone, measured on the graph we are about
+    # to ship. It used to be read back from nodes.json["depth"], but that map is
+    # keyed by page ID while every lookup here is by title, so every node silently
+    # took the default of 1 -- a field that looks informative and carries none.
+    adj = [[] for _ in final]
+    for a, b, _ in final_edges:
+        adj[a].append(b)
+        adj[b].append(a)
+    level = {idx[t]: 0 for t in banked.get("seeds", []) if t in idx}
+    frontier = list(level)
+    while frontier:
+        nxt = []
+        for u in frontier:
+            for v in adj[u]:
+                if v not in level:
+                    level[v] = level[u] + 1
+                    nxt.append(v)
+        frontier = nxt
+
+    node_list = [{"t": t, "i": intros[t], "d": level.get(idx[t], -1), "in": in_deg[t]}
                  for t in final]
     out = {
         "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -233,6 +251,10 @@ def main():
     deg = [n["in"] for n in node_list]
     print("   in-degree max=%d, nodes with 0 in-edges=%d" % (max(deg), sum(1 for d in deg if d == 0)),
           flush=True)
+    depths = sorted(level.values())
+    unreach = sum(1 for t in final if idx[t] not in level)
+    print("   depth from seeds: min=%d max=%d, %d node(s) not reachable from a seed"
+          % (depths[0], depths[-1], unreach), flush=True)
     print("   %.2f MB raw -> %.2f MB gz" % (len(raw) / 1e6,
           os.path.getsize(os.path.join(DATA, "graph.json.gz")) / 1e6), flush=True)
     print("== done in %.0fs ==" % (time.time() - t0), flush=True)
