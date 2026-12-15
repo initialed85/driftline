@@ -131,6 +131,27 @@ Environment: `PORT`, `DRIFTLINE_INTERVAL` (seconds per step, default 4),
 `DRIFTLINE_LAYOUT_ITERS` (default 260), `DRIFTLINE_EPOCH` (the reference instant
 the exposure is measured from — see below), `DRIFTLINE_SEED`.
 
+## How an image reaches the cluster
+
+On a push to `main`, `.woodpecker/build.yaml` runs three stages: the test gate
+above, then `build-and-push` (`docker.io/initialed85/driftline`, tagged
+`:$CI_COMMIT_SHA` and `:latest`), then `deploy-home-ops`, which commits that sha
+into `clusters/dev/applications/driftline/kustomization.yaml` in the home-ops
+repo and lets Argo roll namespace `driftline`.
+
+Two things about that which are easy to get wrong:
+
+- The tag belongs in `kustomization.yaml` only. `selfHeal` is on for this app,
+  so editing `deployment.yaml` by hand does not stick.
+- The deploying repo is a different repo, and a rollback must therefore go to
+  the previous **real** sha. Reverting the stamp commit restores whatever was
+  there before it, which may be a placeholder that cannot be pulled.
+
+`./build.sh` does the same build by hand against an explicit daemon. Use it only
+when CI genuinely cannot run — an unregistered repo, or a pipeline that is red
+for an unrelated reason — because a manually built image is not what a later
+`git revert` in home-ops expects to find.
+
 ## Rebuilding the snapshot
 
 The graph in `data/graph.json.gz` is built from live Wikipedia by
