@@ -28,7 +28,10 @@ steps:
     privileged: true
     depends_on: [test]
     environment:
-      DOCKER_HOST: tcp://docker-beefcake-ci-2:2375
+      # ci-1, not ci-2: ci-2's dockerd has been stopped since 2026-11-08 (inactive *and*
+      # disabled), but its Service and Endpoints still advertise it, so a YAML-only read
+      # looks healthy. The first two pipelines here died on this line, not on any code.
+      DOCKER_HOST: tcp://docker-beefcake-ci-1:2375
       IMAGE: docker.io/initialed85/driftline
     backend_options:
       kubernetes:
