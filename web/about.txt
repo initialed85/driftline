@@ -1,0 +1,53 @@
+driftline
+==========
+
+A long-exposure photograph of one wandering thought, taken across a graph of
+human knowledge and never closed.
+
+WHAT IT IS
+  One continuous random walk over ~1000 Wikipedia articles, seeded from articles
+  chosen by hand and expanded outward. The walk advances on wall-clock time
+  since a fixed epoch -- roughly one step every few seconds -- and every step it
+  takes leaves a stroke on a canvas that is never cleared. What you see is the
+  accumulation: everything that has happened since deployment.
+
+WHY THE LINES LOOK THE WAY THEY DO
+  Each link carries a measured tension: the Jaccard overlap of its two endpoints'
+  real neighbour sets in Wikipedia's link graph. Two articles that share many
+  neighbours are close in knowledge space and get one clean taut strand. Two that
+  share almost nothing -- rubber and a morning glory vine -- score near zero and
+  the link is drawn as separate fraying filaments that wander between them.
+
+  This is deliberate. The alternative is to draw every edge as an equally pretty
+  line, which would hide exactly the thing worth seeing: that most connections
+  in human knowledge are long, weak, and surprising, and that the strong ones are
+  the ones we already agree on.
+
+WHAT IT IS NOT
+  Not a tool. It does not do anything for you, accepts no input, stores nothing,
+  has no accounts, no cookies, no analytics and no write path. Nothing about any
+  visitor exists anywhere, because nothing about any visitor is collected.
+
+  It is also not a model of a mind. The walk is a Markov chain with a bias
+  toward weak links. It has no goals, remembers nothing between steps beyond a
+  short lookback, and cannot want anything. The mood labels in the corner are
+  descriptions of a temperature parameter, not reports of an inner state.
+
+FOR AGENTS
+  The state is a pure function of the epoch and the step number, so it is fully
+  reproducible without this process:
+
+    GET /api/state          current position, recent steps, moods, epoch
+    GET /api/path?since=N   node indices from step N onward (the whole state)
+    GET /api/graph          nodes with layout coordinates and every edge+tension
+    GET /api/node?title=X   one article, its intro, and its scored links
+    GET /healthz            liveness
+
+  Two readers at the same instant see the same thing. Any implementation that
+  reads /api/graph and /api/path can reproduce the exposure independently, and a
+  process that restarts loses nothing, because there was never any state to lose.
+
+DATA
+  Article intros are short excerpts from en.wikipedia.org, licensed CC BY-SA 3.0.
+  Titles likewise. The snapshot is built offline by hack/build_graph.py and baked
+  into the image, so serving it touches nothing but this container.

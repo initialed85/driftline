@@ -1,0 +1,88 @@
+:root {
+  --bg: #08090c;
+  --ink: #c9cdd6;
+  --dim: #6a7080;
+  --warm: #d9a06a;
+  --cool: #7fa6c9;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+#field { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+#hud {
+  position: fixed;
+  top: 0; left: 0;
+  padding: 14px 18px;
+  pointer-events: none;
+  text-shadow: 0 1px 12px rgba(0,0,0,.9);
+  max-width: min(92vw, 620px);
+}
+#hud .row { margin-bottom: 3px; }
+#hud .k { font-size: 15px; letter-spacing: .04em; }
+#hud .sep { color: var(--dim); margin: 0 6px; }
+#hud .lbl { color: var(--dim); margin-right: 5px; text-transform: lowercase; }
+#hud .dim { color: var(--dim); font-size: 11px; }
+#hud .mood { color: var(--warm); font-style: italic; }
+#hud .now { margin-top: 8px; color: var(--ink); }
+#hud .now #title { border-bottom: 1px solid rgba(217,160,106,.35); }
+
+#legend {
+  position: fixed;
+  right: 0; bottom: 0;
+  margin: 0;
+  padding: 14px 18px;
+  max-width: min(46ch, 62vw);
+  color: var(--dim);
+  font-size: 11.5px;
+  text-align: right;
+  pointer-events: none;
+  text-shadow: 0 1px 12px rgba(0,0,0,.9);
+}
+#legend p { margin: 0 0 8px; }
+#legend b { color: var(--ink); font-weight: 600; }
+#legend .dim { opacity: .75; }
+
+#probe {
+  position: fixed;
+  left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(560px, 88vw);
+  max-height: 62vh;
+  overflow: auto;
+  padding: 20px 22px;
+  background: rgba(12,14,18,.94);
+  border: 1px solid rgba(201,205,214,.14);
+  border-radius: 3px;
+  box-shadow: 0 24px 70px rgba(0,0,0,.7);
+  backdrop-filter: blur(7px);
+  font-size: 12.5px;
+  z-index: 10;
+}
+#probe[hidden] { display: none; }
+#probe-title { font-size: 16px; color: var(--warm); margin-bottom: 10px; }
+#probe-intro { color: var(--ink); margin-bottom: 12px; white-space: pre-wrap; }
+#probe-meta { color: var(--dim); font-size: 11px; border-top: 1px solid rgba(201,205,214,.1); padding-top: 9px; }
+
+@media (max-width: 640px) {
+  #hud { font-size: 12px; padding: 11px 13px; }
+  #hud .k { font-size: 13px; }
+  #legend { font-size: 10.5px; padding: 11px 13px; max-width: 78vw; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* the trace is the content; nothing here animates on its own anyway */
+}

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>driftline</title>
+<meta name="description" content="A long-exposure photograph of one wandering thought across a graph of human knowledge. Read-only. No accounts, no cookies, no stored state.">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<canvas id="field"></canvas>
+
+<header id="hud">
+  <div class="row"><span class="k">driftline</span><span class="sep">/</span>
+    <span class="k dim" id="ver"></span></div>
+  <div class="row"><span class="lbl">step</span> <span id="step">–</span>
+    <span class="lbl">age</span> <span id="age">–</span></div>
+  <div class="row mood" id="mood">–</div>
+  <div class="row now"><span class="lbl">now</span> <span id="title">…</span></div>
+</header>
+
+<aside id="legend">
+  <p><b>a line is one hop through the wiki.</b> its texture is measured, not drawn to look nice: the more two articles
+  already share neighbours, the tauter and cleaner the strand. when they share almost nothing the line frays into
+  separate filaments — a long reach across unrelated country, and it shows as such.</p>
+  <p>the ink never clears. what you see is everything that has happened since deployment, so a return visit after
+  a day looks different, and two people watching at the same instant see the same thing.</p>
+  <p class="dim">hover or tap a bloom to read the article it landed on.</p>
+</aside>
+
+<div id="probe" hidden>
+  <div id="probe-title"></div>
+  <div id="probe-intro"></div>
+  <div id="probe-meta"></div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>

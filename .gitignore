@@ -1,0 +1,24 @@
+# Crawl scratch. Every byte here is a raw Wikipedia API response kept so an
+# interrupted or rate-limited run can resume instead of starting over. It is
+# regenerable from the network and grows without bound, so it never gets
+# committed -- but data/graph.json.gz below DOES, because go:embed needs it to
+# compile and it is the actual artefact the server serves.
+data/cache/
+data/nodes.json
+# Accumulated complete link sets. Derived from the network and large (every
+title's full out-link list), so it is resumable scratch, not source. Each entry
+is known-complete by construction -- unlike data/cache, which holds raw API
+responses that may be single truncated pages.
+data/links.json
+
+# Local harness state written by the agent pod. Never commit these: they hold
+# schedules, resume config, image uploads and full session transcripts.
+.pi/
+.slopyphus/
+
+# Build output
+/driftline
+__pycache__/
+*.pyc
+# Crawler single-writer lock (pid of the live run).
+data/crawl.lock

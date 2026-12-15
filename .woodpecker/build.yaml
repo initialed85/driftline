@@ -1,0 +1,55 @@
+# Build and publish driftline (home-dev, namespace `driftline`).
+#
+# Same contract as the other app repos here: lint gate in .woodpecker/lint.yaml, then
+# tests, then publish, then stamp the sha into home-ops so Argo rolls the Deployment.
+#
+# There is deliberately NO deploy-home-ops step yet. That step commits a tag into
+# home-ops' clusters/dev/applications/driftline/, and that directory does not exist
+# until the k8s manifests land -- a stamp into a missing path fails the pipeline for a
+# reason that has nothing to do with this code. Once home-ops owns the manifests, add
+# the step back by copying it from ../ocr/.woodpecker/build.yaml and setting
+# `image: docker.io/initialed85/driftline` and `dir: clusters/dev/applications/driftline`.
+#
+# The image is a static Go binary over scratch with the graph and frontend embedded, so
+# the build stage does all the work and there is no apt layer to keep warm. Any CI node
+# is fine; nothing here is pinned to a daemon for cache reasons.
+#
+# Tags: `:$CI_COMMIT_SHA` (immutable, what a manifest should pin) and `:latest`.
+steps:
+  - name: test
+    image: docker.io/library/golang:1.26
+    commands:
+      - go version
+      - test -z "$(gofmt -l .)" || { gofmt -l .; echo "FATAL gofmt - commit the output of gofmt -w ."; exit 1; }
+      - go vet ./...
+      - go test -v -count=1 ./...
+
+  - name: build-and-push
+    image: docker.io/library/docker:cli
+    privileged: true
+    depends_on: [test]
+    environment:
+      DOCKER_HOST: tcp://docker-beefcake-ci-2:2375
+      IMAGE: docker.io/initialed85/driftline
+    backend_options:
+      kubernetes:
+        secrets:
+          - name: dockerhub
+            key: username
+            target:
+              env: DOCKERHUB_USER
+          - name: dockerhub
+            key: token
+            target:
+              env: DOCKERHUB_TOKEN
+    commands:
+      - docker info --format 'daemon={{.Name}}'
+      - echo "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USER" --password-stdin
+      - docker build --pull --progress=plain --platform=linux/amd64 -t "$IMAGE:$CI_COMMIT_SHA" -t "$IMAGE:latest" .
+      - docker push "$IMAGE:$CI_COMMIT_SHA"
+      - docker push "$IMAGE:latest"
+      - docker inspect --format 'digests={{.RepoDigests}}' "$IMAGE:$CI_COMMIT_SHA"
+
+when:
+  - event: push
+    branch: master
