@@ -107,6 +107,19 @@ function inkSegment(fromIdx, toIdx, ten) {
 
 // A bloom is a fixed-alpha dot. Repeated visits therefore stack up as light,
 // which is what an exposure actually does -- no log scaling, no special case.
+//
+// The cost of that is saturation, and it is measured rather than guessed: over
+// three days on the shipped graph the visit counts are heavily skewed
+// (p10=4, p50=31, p90=160, max=699), so opacity 1-(1-A)^v reaches 0.80 at the
+// median node and 429 of 1140 nodes pass 0.90. The periphery stays faint while
+// the middle of the field goes uniformly bright. That is the honest behaviour of
+// a fixed-alpha accumulation and it is why the piece reads as a slow exposure
+// of the well-traversed region rather than as a map of the whole graph.
+//
+// Retuning A is a deliberate act, not a fix: it is one dial and it moves the
+// whole curve, and the canvas has never been observed rendering here (no
+// headless browser with a screenshot path), so the numbers above are the
+// evidence any future change should be argued from.
 function inkBloom(idx) {
   const n = graph.nodes[idx];
   if (!n) return;

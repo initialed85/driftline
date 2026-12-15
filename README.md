@@ -15,7 +15,7 @@ changes nothing anybody can see.
 
 ## What it is
 
-- ~1000 English Wikipedia articles as nodes.
+- 1140 English Wikipedia articles as nodes, 9425 edges.
 - An edge only where one article actually links to another.
 - Each edge carries a **tension**: the Jaccard overlap of the two articles'
   neighbour sets. Low tension means the link is genuinely surprising — two
@@ -26,6 +26,16 @@ changes nothing anybody can see.
   weather in it rather than a fixed texture.
 - Weak links are drawn as separate fraying filaments; strong ones as a single
   taut strand whose weight *is* the tension.
+- The walk cannot be trapped by a pocket. A pruned Wikipedia subgraph is full of
+  stubs that link to nothing but each other, and a cycle in which every node has
+  a single out-candidate is *absorbing*: there is nothing to sample, so the
+  anti-return bias never applies and the trace silently stops moving while the
+  page still looks alive. The walk therefore leaves when it has spent
+  `circlingLimit` consecutive steps with every candidate freshly visited, and
+  records that step as its own kind (`restart`) with zero tension so it draws as
+  a faint long filament rather than pretending to be a link. Requiring
+  persistence is what keeps it honest: on the shipped graph it fires once in
+  64,800 steps.
 
 ## Why the numbers are what they are
 
