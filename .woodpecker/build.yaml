@@ -3,12 +3,11 @@
 # Same contract as the other app repos here: lint gate in .woodpecker/lint.yaml, then
 # tests, then publish, then stamp the sha into home-ops so Argo rolls the Deployment.
 #
-# There is deliberately NO deploy-home-ops step yet. That step commits a tag into
-# home-ops' clusters/dev/applications/driftline/, and that directory does not exist
-# until the k8s manifests land -- a stamp into a missing path fails the pipeline for a
-# reason that has nothing to do with this code. Once home-ops owns the manifests, add
-# the step back by copying it from ../ocr/.woodpecker/build.yaml and setting
-# `image: docker.io/initialed85/driftline` and `dir: clusters/dev/applications/driftline`.
+# The deploy step stamps :$CI_COMMIT_SHA into home-ops' kustomization.yaml. It was held
+# back until clusters/dev/applications/driftline/ existed, because a stamp into a missing
+# path fails the pipeline for a reason that has nothing to do with this code. The manifests
+# landed in home-ops d1e05ac, so it is back. Note selfHeal is on for this app: the tag
+# belongs only in kustomization.yaml, hand-editing deployment.yaml will not stick.
 #
 # The image is a static Go binary over scratch with the graph and frontend embedded, so
 # the build stage does all the work and there is no apt layer to keep warm. Any CI node
@@ -50,6 +49,27 @@ steps:
       - docker push "$IMAGE:latest"
       - docker inspect --format 'digests={{.RepoDigests}}' "$IMAGE:$CI_COMMIT_SHA"
 
+  - name: deploy-home-ops
+    image: docker.io/initialed85/wp-kustomize-deploy:latest
+    depends_on: [build-and-push]
+    settings:
+      image: docker.io/initialed85/driftline
+      dir: clusters/dev/applications/driftline
+    backend_options:
+      kubernetes:
+        secrets:
+          - name: home-ops-deploy-key
+            key: id_ed25519
+            target:
+              env: PLUGIN_DEPLOY_KEY
+          - name: home-ops-deploy-key
+            key: known_hosts
+            target:
+              env: PLUGIN_KNOWN_HOSTS
+
 when:
+  # This repo's default branch is main. Gating on master (copied from the app repos that
+  # use it) would silently mean CI never runs at all, which is the same class of bug as a
+  # check that can never fail.
   - event: push
-    branch: master
+    branch: main
