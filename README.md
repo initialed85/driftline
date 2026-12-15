@@ -62,6 +62,32 @@ path, resumed walk ⇒ identical to a straight run, layout ⇒ idempotent. Those
 tests are the load-bearing ones. If determinism breaks, the "no state" claim is
 a lie, and the tests are what notice.
 
+### What the layout does not yet do
+
+It is deterministic. It is not yet legible. Measured on the shipped snapshot
+(1140 nodes / 9425 edges) at the default 260 iterations:
+
+- the median edge spans **0.386** of the field, seven times its own spring
+  target of `0.055`;
+- **62.5%** of edges span more than a third of the field, which is what those
+  long corner-to-corner chords actually are;
+- **58.4%** of nodes come to rest pinned exactly on the boundary — repulsion has
+  nothing balancing it but the clamp to the unit square.
+
+So position carries almost no topic information. Those chords are nodes flung
+apart, not surprising links between distant ideas, and which article ends up in
+a corner is arbitrary: 260 iterations puts *Brain in a vat* at an extreme, 2000
+puts *Commutative ring* there instead.
+
+Raising `DRIFTLINE_LAYOUT_ITERS` does not help — median edge length moves only
+0.386 → 0.364 from 260 to 2000 iterations — because this is a force balance,
+not under-convergence. A fivefold spring constant (`0.0022` → `0.0110`) does
+improve it: median edge 0.200, long edges 31.7%, boundary-pinned nodes 45.4%.
+That does not create readable clusters either, and it has not been committed;
+the constants in `Layout()` are still the ones the determinism claim above was
+written against. Rebalancing repulsion against attraction, or seeding clusters,
+is the actual work.
+
 ## What it is not
 
 - Not a tool. It does not answer questions.
